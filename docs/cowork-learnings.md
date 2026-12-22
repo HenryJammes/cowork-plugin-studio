@@ -28,6 +28,7 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 | The final answer is retyped too. Long IDs and links are expensive. | Dropping one ID column saved about 4.5 s on 21 rows. A 21-row table with full links took about 22 s. | Measured for the column, early for links |
 | Have the script return the finished reply, and tell the skill to send exactly that. | The required summary line was exact in 1 of 26 runs before, and 12 of 12 after, on Opus 5.5 medium. | Measured |
 | A connector tool is much faster than a typed script as a step in a larger task. | It added about 2.6 s, compared with about 14 to 15 s for the short script. | Early |
+| For a very short task, getting started is most of the wait. | Startup was 1.9 of 3.8 s with no tools, and 4.9 of 5.9 s with one skill load. | Early |
 | Even one tiny tool call takes about 6 to 9 s end to end through the CLI. | Several small probes. | Measured |
 
 ### Writing clearer instructions
@@ -54,6 +55,7 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 - **Credits per run may be incomplete.** Charges can be added when a chat closes, and the cost report was still empty on the same day.
 - **Use read-only requests.** `cowork send` approves most tools by default, and plugin tools may run without asking, even in `evals run`.
 - **Keep transcripts out of your repository.** The default file name contains your tenant and user IDs, and it is saved in the current folder. Pass `--output`.
+- **On Windows, save transcripts in a folder with a short path.** The file name is about 95 characters. When the full path passed 260, the CLI crashed after the paid turn had finished and the result was lost. (Measured, 2 of 2)
 - **Include a request that should not trigger the skill.**
 - **Run each test at least three times** before choosing a winner. One run is only a first look.
 - The built-in judge sees only the question, the final answer and your checks. Use exact checks for data.

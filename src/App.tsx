@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { readArchive, writeArchive } from './archive'
 import {
-  changeSkill, editJson, issues, json, message, newSkill, pathOf, setTools, skillInfo, slug, toolFile,
+  changeSkill, editJson, editSkill, issues, json, message, newSkill, pathOf, setTools, skillInfo, slug, toolFile,
   withServers, withSkills, type Page, type Project,
 } from './model'
 import { addSkills, convertPlugin, draftPackage, importPlugin, importSkill, packageFiles } from './packages'
@@ -294,6 +294,13 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
     if (after === before) return current
     return { ...current, skills: current.skills.with(page.index, { ...skill, evals: { ...after, id: after.id || crypto.randomUUID() } }) }
   })
+  function acceptBody(body: string) {
+    setProject(current => {
+      if (page.kind !== 'skill' || current.key !== project.key || !current.skills[page.index]) return current
+      const skill = current.skills[page.index]
+      return withSkills(current, current.skills.with(page.index, changeSkill(skill, editSkill(skill.raw, 'body', body))))
+    })
+  }
   async function exportDraft() {
     if (page.kind !== 'skill') return
     if (errors.length) return show('problems')
@@ -387,7 +394,7 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
           raw ? <Editor label={skill ? 'SKILL.md' : 'JSON'} mode={skill ? 'markdown' : 'json'} onCursor={onCursor}
           value={skill?.raw ?? draft?.text ?? json(server ?? manifest)}
           onChange={source => skill ? updateSkill(source) : setProject(editJson(project, source))} /> :
-          evals && skill && parsed?.data ? <Evals key={skill.folder} skill={skill} data={parsed.data} tab={evals} onTab={openEvals} onChange={updateEvals}
+          evals && skill && parsed?.data ? <Evals key={skill.folder} skill={skill} data={parsed.data} tab={evals} onTab={openEvals} onChange={updateEvals} onBody={acceptBody}
             download={download} draftPackage={exportDraft} report={report} toast={toast} /> :
           skill && parsed?.data ? <SkillForm data={parsed.data} skill={skill} onChange={updateSkill} onFiles={() => show('attachments')} onCursor={onCursor} /> :
           server && page.kind === 'server' ? <ConnectorForm connector={server} connectors={servers} manifestVersion={manifest.manifestVersion}
@@ -424,7 +431,7 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
     {dialog && <Dialog key={dialog} title={dialogs[dialog]} close={() => show()}>
       {dialog === 'privacy' && <div className="privacy-info fields">
         <p className="line"><ShieldCheck size={23} />{local ? 'Only the tests you run leave this computer.' : 'Plugin Studio never sends your files, edits or settings to a server.'}</p>
-        {local && <p>When you run tests, the local runner sends each request to Cowork with your account. Quick tests include the skill’s text. Full run records are kept in a folder on this computer, shown in the terminal, and can contain business data.</p>}
+        {local && <p>When you run tests, the local runner sends each request to Cowork with your account. Quick tests include the skill’s text. Improve with AI also sends the skill’s text and measurements to GitHub Copilot, after you agree. Full run records are kept in a folder on this computer, shown in the terminal, and can contain business data.</p>}
         <p>The browser handles imports, validation and ZIP creation. Studio has no analytics, cloud sync or connection to the MCP servers you configure.</p>
         <p>{saveError ? 'Browser storage is unavailable. Download a ZIP before leaving.' :
           'Drafts are saved in this browser profile only. Clearing site data removes them. Download a ZIP to keep a backup or move to another device.'}</p>

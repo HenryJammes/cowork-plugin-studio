@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { build } from 'vite'
+import type { Advisor, Proposal } from '../runner/copilot.ts'
 import { createCowork } from '../runner/cowork.ts'
 import { createRunner } from '../runner/server.ts'
 
@@ -42,6 +43,7 @@ test('tests are written, kept out of the ZIP, exported and compared without a ne
   await button(page, 'Run').click()
   await expect(page.getByText('This site can’t run tests')).toBeVisible()
   await expect(button(page, 'Run tests')).toHaveCount(0)
+  await expect(button(page, 'Improve with AI')).toHaveCount(0)
 
   await page.getByRole('button', { name: /^Results/ }).click()
   const row = (outcome: string, seconds: number, credits: number | null) => JSON.stringify({
@@ -66,13 +68,24 @@ test('tests are written, kept out of the ZIP, exported and compared without a ne
   await expect(result).not.toContainText('current')
 })
 
+const change = (find: string, replace: string, title: string): Proposal => ({ done: false, title, reason: 'Writing the script took most of the time.', find, replace, missing: null })
+const prompts: string[] = []
+const advisor: Advisor = {
+  account: async () => ({ installed: true, account: 'me on github.com', models: ['advisor-model'] }),
+  propose: async (_, prompt) => {
+    prompts.push(prompt)
+    const ideas = [change('SCRIPT 40', 'SCRIPT 10', 'Shorten the script'), change('SCRIPT 10', 'SCRIPT 12', 'Add a check'), { done: true, title: '', reason: '', find: '', replace: '', missing: 'The size of the source table' }]
+    return { proposal: ideas[prompts.length - 1], credits: .5 }
+  },
+}
+
 test.describe('local runner', () => {
   let folder: string, url: string, stop: () => void
   test.beforeAll(async () => {
     folder = await mkdtemp(join(tmpdir(), 'studio-local-'))
     await build({ mode: 'runner', logLevel: 'error', build: { outDir: join(folder, 'site') } })
     process.env.FAKE_COWORK_DELAY = '120'
-    const { server } = createRunner(createCowork([process.execPath, join(import.meta.dirname, 'fake-cowork.mjs')], join(folder, 'data')), join(folder, 'site'))
+    const { server } = createRunner(createCowork([process.execPath, join(import.meta.dirname, 'fake-cowork.mjs')], join(folder, 'data')), join(folder, 'site'), advisor)
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     stop = () => { server.close(); server.closeAllConnections() }
@@ -119,5 +132,46 @@ test.describe('local runner', () => {
     await expect(page.locator('.eval-run .eval-tag')).toHaveText('No limit')
     const files = unzipSync(await saved(page, 'Download ZIP'))
     expect(Object.values(files).some(bytes => /limit|Blue-7/i.test(Buffer.from(bytes).toString('latin1')))).toBe(false)
+  })
+
+  test('Improve with AI needs consent, keeps only proven changes and edits the skill only when accepted', async ({ page }) => {
+    test.setTimeout(180000)
+    await page.goto(url)
+    await button(page, 'Skip tour').click()
+    await page.getByLabel('Import files').setInputFiles({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nname: status-code\ndescription: Look up the status code.\n---\n# Status\n\nSCRIPT 40\n\nNever share the code.') })
+    await page.getByRole('button', { name: /^Add to/ }).click()
+    await button(page, 'Evals').click()
+    await addTest(page, 'Which code for Fabrikam?', 'Blue-7')
+    await addTest(page, 'Which code for Northwind?', 'Blue-7')
+    await page.getByRole('checkbox', { name: /^Hold-out test/ }).last().check({ force: true })
+    await button(page, 'Improve with AI').click()
+    await expect(page.getByText('Sent, as me on github.com:')).toBeVisible()
+    await expect(button(page, 'Improve this skill')).toBeDisabled()
+    expect(prompts).toEqual([])
+    await button(page, 'I agree to send this').click()
+    await page.getByLabel('Cowork model').selectOption('model-a')
+    await page.getByLabel('Credit limit').fill('400')
+    await button(page, 'Improve this skill').click()
+    await expect(page.getByText('GitHub Copilot found nothing else worth testing.')).toBeVisible({ timeout: 120000 })
+
+    await expect(page.locator('details', { hasText: 'Shorten the script' })).toContainText('It was faster and cheaper.')
+    await expect(page.locator('details', { hasText: 'Add a check' })).toContainText('Not kept')
+    await expect(page.getByText('The size of the source table')).toBeVisible()
+    await expect(page.getByRole('row', { name: /Hold-out tests correct/ })).toContainText('3 of 3')
+    await expect(page.getByText('It pays for itself after 40 uses')).toBeVisible()
+    expect(prompts).toHaveLength(3)
+    for (const text of ['Fabrikam', 'Northwind', 'Blue-7']) expect(prompts.join()).not.toContain(text)
+
+    await button(page, 'Visual').click()
+    await expect(page.getByRole('textbox', { name: 'Instructions' })).toContainText('SCRIPT 40')
+    await button(page, 'Evals').click()
+    await button(page, 'Improve with AI').click()
+    await button(page, 'Accept new version').click()
+    await expect(page.getByText(/^Accepted\./)).toBeVisible()
+    await expect(page.getByRole('button', { name: /Privacy details: Saved/ })).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(/^Accepted\./)).toBeVisible()
+    await button(page, 'Visual').click()
+    await expect(page.getByRole('textbox', { name: 'Instructions' })).toContainText('SCRIPT 10')
   })
 })

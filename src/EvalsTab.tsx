@@ -9,12 +9,13 @@ import './evals.css'
 
 // Replaced at build time: the hosted site contains none of the runner code.
 const RunPanel = import.meta.env.MODE === 'runner' ? lazy(() => import('./RunPanel')) : undefined
+const ImprovePanel = import.meta.env.MODE === 'runner' ? lazy(() => import('./ImprovePanel')) : undefined
 const CostCheck = import.meta.env.MODE === 'runner' ? lazy(() => import('./RunPanel').then(module => ({ default: module.CostCheck }))) : undefined
 
 type Tab = NonNullable<Extract<Page, { kind: 'skill' }>['evals']>
 export type Update = (change: (evals: SkillEvals) => SkillEvals) => void
 type Props = {
-  skill: Skill; data: ReturnType<typeof readSkill>; tab: Tab; onTab: (tab: Tab) => void; onChange: Update
+  skill: Skill; data: ReturnType<typeof readSkill>; tab: Tab; onTab: (tab: Tab) => void; onChange: Update; onBody: (body: string) => void
   download: (file: Blob, name: string) => void; draftPackage: () => void; report: (text: string) => void; toast: (text: string) => void
 }
 
@@ -23,10 +24,10 @@ export const methods: Record<Method, { title: string; hint: string }> = {
   installed: { title: 'Installed test', hint: 'Uses a skill installed in Cowork. Closest to real use, but a new version can take 20 minutes to settle. Best for a final check.' },
 }
 export const groupNames: Record<Group, string> = { startup: 'Startup', writing: 'Model writing', script: 'Scripts running', data: 'Data and tools', answer: 'Final answer' }
-const seconds = (value: number | null) => value === null ? 'Unknown' : `${value < 10 ? value.toFixed(1) : Math.round(value)} s`
+export const seconds = (value: number | null) => value === null ? 'Unknown' : `${value < 10 ? value.toFixed(1) : Math.round(value)} s`
 export const credits = (value: number | null) => value === null ? 'Unknown' : value.toFixed(1)
 const percent = (value: number | null) => value === null ? 'Unknown' : `${Math.round(value * 100)}%`
-const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`
+export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`
 const order: Result['outcome'][] = ['fail', 'incomplete', 'ungraded', 'pass']
 const effortName = (effort: string) => effort === 'default' ? 'default effort' : effort === 'unknown' ? 'effort unknown' : `${effort} effort`
 
@@ -151,7 +152,7 @@ function RunSettings({ skill, data, evals, onChange, draftPackage, exportTests, 
   </>
 }
 
-function Command({ text }: { text: string }) {
+export function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return <div className="eval-command"><code>{text}</code>
     <button className="icon-btn" aria-label="Copy command" title="Copy command" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div>
@@ -253,7 +254,7 @@ function Results({ skill, evals, onChange, report, toast }: Pick<Props, 'skill' 
 }
 
 export function Evals(props: Props) {
-  const { skill, data, tab, onTab, onChange, download, report } = props
+  const { skill, data, tab, onTab, onChange, onBody, download, report } = props
   const evals = evalsOf(skill)
   const finished = evals.runs.reduce((sum, run) => sum + run.results.length, 0)
   function exportTests() {
@@ -266,11 +267,14 @@ export function Evals(props: Props) {
     <div className="tab-row">
       {(['Tests', 'Run', 'Results'] as const).map(name => <button key={name} aria-pressed={tab === name} onClick={() => onTab(name)}>
         {name}{name !== 'Run' && <span className="counter">{name === 'Tests' ? evals.cases.length : finished}</span>}</button>)}
+      {ImprovePanel && <button aria-pressed={tab === 'Improve'} onClick={() => onTab('Improve')}>Improve with AI</button>}
     </div>
     {tab === 'Tests' && <Tests {...props} evals={evals} exportTests={exportTests} />}
     {tab === 'Run' && <RunSettings {...props} evals={evals} exportTests={exportTests}>
       {RunPanel && <Suspense fallback={<p className="hint">Connecting to the local runner…</p>}><RunPanel skill={skill} data={data} evals={evals} onChange={onChange} onTab={onTab} report={report} /></Suspense>}
     </RunSettings>}
     {tab === 'Results' && <Results {...props} evals={evals} />}
+    {tab === 'Improve' && ImprovePanel && <Suspense fallback={<p className="hint">Connecting to the local runner…</p>}>
+      <ImprovePanel skill={skill} data={data} evals={evals} onChange={onChange} onBody={onBody} report={report} /></Suspense>}
   </section>
 }

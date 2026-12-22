@@ -71,8 +71,12 @@ export const loadProject = (key: string) => get<Project>(key, store)
 export const markTourSeen = () => set('tourSeen', true, store)
 
 // These belong to the person, not the plugin, so sharing a plugin never shares "No limit".
-export type RunPreferences = { limit: number | null; moveChats: boolean; repeats: number; models: string[]; efforts: string[]; plugins?: string[]; includeDefaults: boolean }
-export const defaultRunPreferences: RunPreferences = { limit: 100, moveChats: true, repeats: 3, models: [], efforts: ['low'], includeDefaults: true }
+export type RunPreferences = {
+  limit: number | null; moveChats: boolean; repeats: number; models: string[]; efforts: string[]; plugins?: string[]; includeDefaults: boolean
+  // The GitHub account the user agreed to send skill text to. Asked again if the account changes.
+  copilotConsent?: string; copilotModel?: string; shareTests: boolean; improveRuns: number; improveModel?: string; improveEffort: string
+}
+export const defaultRunPreferences: RunPreferences = { limit: 100, moveChats: true, repeats: 3, models: [], efforts: ['low'], includeDefaults: true, shareTests: false, improveRuns: 3, improveEffort: 'low' }
 export const loadRunPreferences = async () => ({ ...defaultRunPreferences, ...await get<Partial<RunPreferences>>('runPreferences', store) })
 export const saveRunPreferences = (preferences: RunPreferences) => set('runPreferences', preferences, store)
 

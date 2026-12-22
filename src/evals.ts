@@ -1,4 +1,5 @@
 import { decode, message } from './files.ts'
+import type { ImproveState } from './improve.ts'
 import type { Skill } from './model.ts'
 
 export const levels = ['critical', 'expected', 'aspirational'] as const
@@ -18,13 +19,13 @@ export const groups = ['startup', 'writing', 'script', 'data', 'answer'] as cons
 export type Group = typeof groups[number]
 export type Step = {
   kind: 'model' | 'tool'; group: Group; name: string; source?: string; detail?: string
-  seconds?: number; ok?: boolean; repeated?: boolean
+  seconds?: number; ok?: boolean; repeated?: boolean; inputCharacters?: number; outputCharacters?: number
 }
 export type Loaded = { name: string; plugin?: string; version?: string; matches: boolean }
 export type Outcome = 'pass' | 'fail' | 'ungraded' | 'incomplete'
 // Missing measurements stay null, so the interface can say unknown instead of zero.
 export type Result = {
-  id: string; caseId: string; holdOut?: boolean; outcome: Outcome; note?: string; reply: string
+  id: string; caseId: string; holdOut?: boolean; outcome: Outcome; note?: string; reply: string; replyCharacters?: number
   seconds: number | null; credits: number | null; judgeCredits?: number | null; sessionCredits?: number
   tokens: { input: number; output: number } | null; models: string[]
   verdicts: Verdict[]; steps: Step[]; modelTurns: number | null
@@ -35,7 +36,7 @@ export type Run = {
   versionId: string; setup: Setup; results: Result[]
 }
 export type SkillEvals = {
-  id: string; cases: EvalCase[]; versions: SkillVersion[]; runs: Run[]
+  id: string; cases: EvalCase[]; versions: SkillVersion[]; runs: Run[]; improvement?: ImproveState
   method: Method; callByName: boolean; useDraftName: boolean
 }
 
@@ -216,7 +217,7 @@ function toolStep(raw: string, input: unknown, seen: Set<string>): Step {
   const repeated = seen.has(key)
   seen.add(key)
   const detail = /^skill$/i.test(name) ? args.skill : Object.values(args).find(value => typeof value === 'string')
-  return { kind: 'tool', group, name, source, detail: typeof detail === 'string' ? detail.slice(0, 160) : undefined, repeated: repeated || undefined }
+  return { kind: 'tool', group, name, source, detail: typeof detail === 'string' ? detail.slice(0, 160) : undefined, repeated: repeated || undefined, inputCharacters: input === undefined || input === null ? undefined : JSON.stringify(input).length }
 }
 
 export function readTranscript(source: string, body?: string) {
@@ -263,7 +264,9 @@ export function readTranscript(source: string, body?: string) {
       if (!step) continue
       step.ok = !result.is_error
       step.seconds = number(record.tool_duration_ms) === null ? undefined : record.tool_duration_ms / 1000
-      const text = textOf(result.content), folder = /Base directory for this skill: (\S+)/.exec(text)?.[1]
+      const text = textOf(result.content)
+      step.outputCharacters = text.length
+      const folder = /Base directory for this skill: (\S+)/.exec(text)?.[1]
       if (folder) {
         const plugin = /\/plugins\/([^/]+)\/([^/]+)\/skills\//.exec(folder)
         loaded.push({
@@ -300,7 +303,7 @@ export function readTurn(doc: unknown, transcript: string | undefined, { id, ite
     denied: decisions.filter(decision => !decision.approved).map(decision => String(decision.name)), files: fileNames(doc.files),
   }))
   const result: Result = {
-    id, caseId: item.id, holdOut: item.holdOut || undefined, outcome: outcomeOf(verdicts), reply: reply.slice(0, 8000), seconds,
+    id, caseId: item.id, holdOut: item.holdOut || undefined, outcome: outcomeOf(verdicts), reply: reply.slice(0, 8000), replyCharacters: reply.length, seconds,
     credits: usage.credits_complete === false ? null : number(usage.credits),
     tokens: input === null || output === null ? null : {
       input: input + (number(usage.cache_read_tokens) ?? 0) + (number(usage.cache_creation_tokens) ?? 0), output,

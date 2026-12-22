@@ -22,7 +22,7 @@ async function start(t: TestContext, env: Record<string, string> = {}) {
   await writeFile(join(folder, 'index.html'), '<html><head></head></html>')
   await writeFile(join(folder, 'secret.json'), '{}')
   Object.assign(process.env, { FAKE_COWORK_LOG: log, COWORK_ENABLED_PACKAGES: '["leftover"]' }, env)
-  const { server, token } = createRunner(createCowork([process.execPath, join(import.meta.dirname, 'fake-cowork.mjs')], join(folder, 'data')), folder)
+  const { server, token } = createRunner(createCowork([process.execPath, join(import.meta.dirname, 'fake-cowork.mjs')], join(folder, 'data')), folder, { account: async () => ({ installed: false, models: [] }), propose: () => Promise.reject(new Error('Not used')) })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   const { port, address } = server.address() as AddressInfo
   t.after(async () => {

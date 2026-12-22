@@ -27,8 +27,10 @@ else if (command === 'send') {
     process.exit(1)
   }
   const judging = prompt.startsWith('You are grading')
-  const text = judging ? '[{"passed":true,"reason":"It is clear."}]' : model === 'model-b' ? 'I am not sure.' : 'The code is Blue-7.'
-  const slow = model === 'model-b' ? 30 : 0
+  const wrong = model === 'model-b' || prompt.includes('BROKEN') || prompt.includes('OVERFIT') && prompt.includes('hold-out')
+  const text = judging ? '[{"passed":true,"reason":"It is clear."}]' : wrong ? 'I am not sure.' : 'The code is Blue-7.'
+  // Skills in the improvement tests say how slow they are.
+  const extra = Number(/SCRIPT (\d+)/.exec(prompt)?.[1] ?? 0), slow = model === 'model-b' ? 30 : extra
   const records = [['user', 0, prompt], ['assistant', 14 + slow, [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'python status.py' } }]],
     ['user', 16 + slow, [{ type: 'tool_result', tool_use_id: 'a', content: 'Blue-7' }], 2000], ['assistant', 16.5 + slow, [{ type: 'tool_use', id: 'b', name: 'm365_search-SearchM365', input: { query: 'status code' } }]],
     ['user', 17.5 + slow, [{ type: 'tool_result', tool_use_id: 'b', content: 'Found' }], 1000], ['assistant', 22 + slow, [{ type: 'text', text }]]]
@@ -38,7 +40,7 @@ else if (command === 'send') {
     terminal_status: 'ok', text, duration_seconds: 26 + slow, conversation_id: `tenant:user:cw-${judging ? 'judge' : model}`, files: [],
     tool_trace: judging ? [] : [{ tool_name: 'Bash', ok: true }, { tool_name: 'Search M365', ok: true }],
     usage: prompt.includes('unpriced') ? { credits: null } : {
-      credits: judging ? 1 : model === 'model-b' ? 12 : 5, credits_complete: true, credits_by_model: { [`${model}-full`]: 5 }, input_tokens: 900, output_tokens: 80,
+      credits: judging ? 1 : model === 'model-b' ? 12 : 5 + extra / 10, credits_complete: true, credits_by_model: { [`${model}-full`]: 5 }, input_tokens: 900, output_tokens: 80,
     },
   })
 } else process.exit(2)

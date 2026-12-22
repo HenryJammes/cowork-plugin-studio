@@ -43,7 +43,7 @@ export type RemoteServer = z.infer<typeof remoteSchema>
 export type Manifest = z.infer<typeof manifestSchema>
 export type Page =
   | { kind: 'settings'; tab?: 'General' | 'Developer' | 'Capabilities' }
-  | { kind: 'skill'; index: number; evals?: 'Tests' | 'Run' | 'Results' }
+  | { kind: 'skill'; index: number; evals?: 'Tests' | 'Run' | 'Results' | 'Improve' }
   | { kind: 'server'; index: number }
   | { kind: 'file'; path: string }
 export type Skill = { raw: string; files: Files; folder: string; evals?: SkillEvals }

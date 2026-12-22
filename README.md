@@ -54,7 +54,25 @@ Open the address it prints. Use `npm run local -- --cowork <path>` if the CLI is
 - **Test chats move to a project** called “Skill evals (automated)” unless you turn that off. The runner never deletes chats.
 - **Run records stay on your computer**, in the folder the terminal shows. They can contain business data and account IDs, so keep them out of source control.
 
-The runner listens on `127.0.0.1` only. It accepts requests only from the page it served, so other websites open in your browser can’t start runs. Its code and network access are not part of the hosted site.
+#### Improve a skill with AI
+
+**Improve with AI** is part of the local runner only. GitHub Copilot suggests one change at a time, and the studio tests each one in Cowork. It needs one more download, about 220 MB, and a GitHub account with Copilot:
+
+```console
+npm ci --prefix runner
+```
+
+It uses your GitHub CLI sign-in (`gh auth login`), and shows which account that is before you start.
+
+- **This sends data to GitHub Copilot, after you agree.** It sends the skill’s instructions, check types and whether they passed, tool names, times, credits, token counts and text lengths. It never sends Cowork’s replies, what tools were asked or returned, or test names. You can choose to add test requests and check text, which can contain names or figures. If the AI says something else would have helped, you see what it was.
+- **A change is kept only on evidence.** Each version runs at least three times. Answers must stay correct, and time or credits must improve by more than the normal spread between runs, without the other getting worse.
+- **Hold-out tests stay hidden from the AI**, and run only at the end. If the new version does worse on them, it isn’t offered.
+- **Rules are protected.** A change that drops a rule such as “never”, “ask first” or “stop” is refused before it is tested, unless the rule is only about wording. The AI can’t change your tests, or the skill’s name, description and files.
+- **It stops** at your spending limit, after three suggestions in a row without a gain, when the AI has no more ideas, or when you press **Stop**. Credits for the hold-out tests are kept back when there is a limit.
+- **Your skill changes only when you accept.** You see the full difference, and how many uses it takes to earn back the credits spent.
+
+Candidates use quick tests. Check the final version once with an installed test before you share it.
+ It accepts requests only from the page it served, so other websites open in your browser can’t start runs. Its code and network access are not part of the hosted site. Neither is Improve with AI.
 ### Experimental Cowork options
 
 **Plugin settings → Capabilities** lets you select 15 agent capabilities and 8 built-in connector IDs. Both sections start collapsed. Searching temporarily expands matching sections. The 15 capabilities configure only the [declarative agent in the package](https://learn.microsoft.com/en-us/plugins/overview#plugins-and-declarative-agent-actions). They don’t enable features directly in Copilot Cowork. To [extend Cowork itself](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development), add skills or connectors. Experimental options may break or be removed at any time. Tenant licenses and permissions still apply.
@@ -73,7 +91,7 @@ Open, Claude and Cursor plugin conversion handles standard `skills/*/SKILL.md` f
 
 Use Node.js 24 or newer. Run `npm ci`, then `npm run dev`. Run `npm test` for packaging, evals and runner tests and `npm run test:browser` for Playwright end-to-end tests (Edge on Windows, or `npx playwright install chromium` elsewhere). Set `STUDIO_URL` to test an existing deployment.
 
-`npm run build` type-checks and generates the static `dist` directory. `npm run local` builds a separate copy in `dist-local` for the local runner. Runner tests use a stand-in for the Cowork CLI and spend no credits. The Pages workflow builds and publishes `master`; the custom domain is configured in GitHub Pages, with a DNS-only Cloudflare CNAME pointing to `giorgioughini.github.io`.
+`npm run build` type-checks and generates the static `dist` directory. `npm run local` builds a separate copy in `dist-local` for the local runner. Runner tests use stand-ins for the Cowork CLI and GitHub Copilot, and spend no credits. The Copilot SDK has its own `runner/package.json`, so the site and its workflow never download it. The Pages workflow builds and publishes `master`; the custom domain is configured in GitHub Pages, with a DNS-only Cloudflare CNAME pointing to `giorgioughini.github.io`.
 
 References: [Build plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development) · [Upload and manage plugins](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugins).
 

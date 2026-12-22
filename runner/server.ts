@@ -7,7 +7,10 @@ import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { levels } from '../src/evals.ts'
 import { message } from '../src/files.ts'
+import { minimumRuns } from '../src/improve.ts'
+import { createAdvisor, type Advisor } from './copilot.ts'
 import { createCowork, type Cowork } from './cowork.ts'
+import { createImprover } from './improve.ts'
 import { createRuns } from './runs.ts'
 
 const types: Record<string, string> = {
@@ -17,17 +20,23 @@ const types: Record<string, string> = {
 const text = z.string().max(1048576), name = z.string().min(1).max(200)
 // A leading hyphen would be read by the CLI as an option.
 const argument = z.string().max(200).regex(/^(?!-)[^\0]*$/)
+const cases = z.array(z.object({
+  id: name, prompt: text.min(1), checks: z.array(z.object({ level: z.enum(levels), text: text.min(1) })).min(1),
+  targetSeconds: z.number().optional(), targetSteps: z.number().optional(), holdOut: z.boolean().optional(),
+})).min(1).max(200)
+const setup = z.object({
+  method: z.enum(['quick', 'installed']), model: argument, effort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
+  plugins: z.array(argument.min(1)).max(100), includeDefaults: z.boolean(),
+})
+const shared = { owner: name, versionId: name, cases, limit: z.number().positive().nullable().optional(), moveChats: z.boolean() }
 const requestSchema = z.object({
-  owner: name, versionId: name, skill: z.object({ name, body: text, draftName: name }), callByName: z.boolean(), useDraftName: z.boolean(),
-  cases: z.array(z.object({
-    id: name, prompt: text.min(1), checks: z.array(z.object({ level: z.enum(levels), text: text.min(1) })).min(1),
-    targetSeconds: z.number().optional(), targetSteps: z.number().optional(), holdOut: z.boolean().optional(),
-  })).min(1).max(200),
-  setups: z.array(z.object({
-    method: z.enum(['quick', 'installed']), model: argument, effort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
-    plugins: z.array(argument.min(1)).max(100), includeDefaults: z.boolean(),
-  })).min(1).max(12),
-  repeats: z.number().int().min(1).max(20), limit: z.number().positive().nullable().optional(), moveChats: z.boolean(),
+  ...shared, skill: z.object({ name, body: text, draftName: name }), callByName: z.boolean(), useDraftName: z.boolean(),
+  setups: z.array(setup).min(1).max(12), repeats: z.number().int().min(1).max(20),
+})
+const improveSchema = z.object({
+  ...shared, cases: cases.refine(list => list.some(item => !item.holdOut)), skill: z.object({ name, body: text }), supportingFiles: z.number(),
+  setup: setup.extend({ method: z.literal('quick') }), runs: z.number().int().min(minimumRuns).max(10),
+  consent: name, copilotModel: name, shareTests: z.boolean(),
 })
 const costSchema = z.object({ from: z.number(), to: z.number() })
 
@@ -44,8 +53,9 @@ async function body(request: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-export function createRunner(cowork: Cowork, site: string) {
-  const runs = createRuns(cowork)
+export function createRunner(cowork: Cowork, site: string, advisor: Advisor, learnings = '') {
+  const runs = createRuns(cowork), improver = createImprover(cowork, advisor, learnings)
+  let starting = false
   const token = randomBytes(32).toString('base64url')
   const root = resolve(site)
 
@@ -65,14 +75,22 @@ export function createRunner(cowork: Cowork, site: string) {
     if (route === 'GET /api/setup') return reply(response, 200, await cowork.setup())
     if (route === 'GET /api/run') return reply(response, 200, runs.state ?? null)
     if (route === 'POST /api/run/stop') { runs.stop(); return reply(response, 200, runs.state ?? null) }
-    if (route === 'POST /api/run' || route === 'POST /api/costs') {
+    if (route === 'GET /api/copilot') return reply(response, 200, await advisor.account())
+    if (route === 'GET /api/improve') return reply(response, 200, improver.state ?? null)
+    if (route === 'POST /api/improve/stop') { improver.stop(); return reply(response, 200, improver.state ?? null) }
+    if (route === 'POST /api/run' || route === 'POST /api/costs' || route === 'POST /api/improve') {
       if (request.headers['content-type'] !== 'application/json') return reply(response, 415, { error: 'Send JSON.' })
       const input = await body(request)
       if (path === '/api/costs') {
         const { from, to } = costSchema.parse(input)
         return reply(response, 200, await cowork.sessionCredits(from, to))
       }
-      return reply(response, 202, runs.start(requestSchema.parse(input)))
+      const busy = () => starting || [runs.state, improver.state].some(state => state && state.status !== 'done')
+      if (busy()) throw new Error('A run is already in progress.')
+      if (path === '/api/run') return reply(response, 202, runs.start(requestSchema.parse(input)))
+      const improvement = improveSchema.parse(input)
+      starting = true
+      try { return reply(response, 202, await improver.start(improvement)) } finally { starting = false }
     }
     return reply(response, 404, { error: 'Not found.' })
   }
@@ -107,7 +125,7 @@ export function createRunner(cowork: Cowork, site: string) {
       reply(response, error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 500, { error: error instanceof z.ZodError ? `The run request is not valid: ${error.issues[0].path.join('.')}` : message(error) })
     }
   })
-  return { server, token, runs }
+  return { server, token }
 }
 
 const usage = `Start Plugin Studio with the Cowork CLI on this computer.
@@ -133,7 +151,9 @@ if (process.argv[1] === import.meta.filename) {
     process.exitCode = 1
   } else {
     const command = /\.[cm]?js$/.test(values.cowork) ? [process.execPath, values.cowork] : [values.cowork]
-    const { server } = createRunner(createCowork(command, resolve(values.data)), join(import.meta.dirname, '..', 'dist-local'))
+    const project = join(import.meta.dirname, '..'), data = resolve(values.data)
+    const learnings = await readFile(join(project, 'docs', 'cowork-learnings.md'), 'utf8')
+    const { server } = createRunner(createCowork(command, data), join(project, 'dist-local'), createAdvisor(data), learnings)
     server.on('error', error => {
       console.error('code' in error && error.code === 'EADDRINUSE' ? `Port ${values.port} is in use. Is the studio already running?` : error.message)
       process.exitCode = 1

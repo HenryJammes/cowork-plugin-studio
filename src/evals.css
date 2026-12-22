@@ -68,6 +68,17 @@ p.eval-note { display: block; }
 .eval-list li > span:not(.dot, .spacer) { min-width: 0; overflow-wrap: anywhere; }
 .eval-list code { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .eval-card pre { max-height: 260px; margin: 0; padding: 12px; overflow: auto; border-radius: 7px; background: var(--side); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.eval-note ul { margin: 0; padding-left: 20px; }
+.eval-note .warning ul { margin-top: 6px; }
+.eval-note .text-btn { margin-left: 4px; text-decoration: underline; }
+.eval-figures { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.eval-table.table-scroll { display: block; }
+.eval-table.table-scroll tbody tr { cursor: default; }
+.evals pre.eval-diff { max-height: 420px; margin: 0; padding: 12px 0; overflow: auto; border-radius: 7px; background: var(--side); font: 12px/1.6 var(--mono); }
+.eval-diff span { display: block; padding: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eval-diff .added { background: #63d8ae1f; color: #b5f5dd; }
+.eval-diff .removed { background: #ff93901c; color: #ffc3c1; }
+.eval-diff .same { color: var(--muted); }
 @media (max-width: 760px) {
   .eval-methods { grid-template-columns: minmax(0, 1fr); }
   .eval-check { grid-template-columns: minmax(0, 1fr) auto; }

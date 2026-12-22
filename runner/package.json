@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Optional: only needed for Improve with AI in the local runner.",
+  "dependencies": {
+    "@microsoft/copilot-sdk": "2.0.14"
+  }
+}

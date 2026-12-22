@@ -1,7 +1,10 @@
+import type { Account } from '../runner/copilot.ts'
 import type { Plugin } from '../runner/cowork.ts'
+import type { ImproveRequest } from '../runner/improve.ts'
 import type { RunRequest, RunState } from '../runner/runs.ts'
 import type { Run, SkillEvals } from './evals'
-export type { RunRequest, RunState }
+import type { ImproveState } from './improve'
+export type { Account, RunRequest, RunState }
 export type RunnerSetup = { version: string; signedIn: boolean; models: string[]; plugins: Plugin[] }
 
 // This file is only part of the build that the local runner serves.
@@ -24,6 +27,10 @@ export const runner = {
   state: () => call<RunState | null>('/api/run'),
   start: (request: RunRequest) => call<RunState>('/api/run', request),
   stop: () => call<RunState>('/api/run/stop', {}),
+  copilot: () => call<Account>('/api/copilot'),
+  improvement: () => call<ImproveState | null>('/api/improve'),
+  improve: (request: ImproveRequest) => call<ImproveState>('/api/improve', request),
+  stopImproving: () => call<ImproveState>('/api/improve/stop', {}),
   costs: (from: number, to: number) => call<Record<string, number>>('/api/costs', { from, to }),
 }
 

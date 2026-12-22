@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AlertCircle, ChevronRight, CircleStop, Play, ReceiptText } from 'lucide-react'
 import { caseProblem, draftName, estimate, versionId, withVersion, type Setup, type SkillEvals } from './evals'
 import { credits, Option, type Update } from './EvalsTab'
@@ -10,23 +10,18 @@ const efforts = ['low', 'medium', 'high', 'default']
 const toggle = (list: string[], item: string, on: boolean) => on ? [...list, item] : list.filter(value => value !== item)
 const names = (list: { name: string }[]) => list.length > 3 ? `${list.slice(0, 3).map(item => item.name).join(', ')} and ${list.length - 3} more` : list.map(item => item.name).join(', ')
 
-export default function RunPanel({ skill, data, evals, onChange, onTab, report }: {
-  skill: Skill; data: ReturnType<typeof readSkill>; evals: SkillEvals; onChange: Update; onTab: (tab: 'Results') => void; report: (text: string) => void
-}) {
+// Loads what both run screens share: the Cowork setup and the user's saved choices.
+export function useRunner(report: (text: string) => void) {
   const [setup, setSetup] = useState<RunnerSetup>()
-  const [problem, setProblem] = useState<string>()
   const [preferences, setPreferences] = useState<RunPreferences>()
-  const [run, setRun] = useState<RunState | null>(null)
-  const active = run !== null && run.status !== 'done', mine = run?.owner === evals.id
-
+  const [problem, setProblem] = useState<string>()
   useEffect(() => {
     let current = true
-    Promise.all([runner.setup(), loadRunPreferences(), runner.state()]).then(([setup, saved, state]) => {
+    Promise.all([runner.setup(), loadRunPreferences()]).then(([setup, saved]) => {
       if (!current) return
       const known = (list: string[], options: string[]) => list.filter(item => options.includes(item))
       const models = known(saved.models, setup.models), ids = setup.plugins.map(plugin => plugin.id)
       setSetup(setup)
-      setRun(state)
       setPreferences({
         ...saved, models: models.length ? models : setup.models.slice(-1),
         plugins: saved.plugins ? known(saved.plugins, ids) : setup.plugins.filter(plugin => plugin.on).map(plugin => plugin.id),
@@ -34,6 +29,59 @@ export default function RunPanel({ skill, data, evals, onChange, onTab, report }
     }).catch(error => { if (current) setProblem(message(error)) })
     return () => { current = false }
   }, [])
+  const set = (patch: Partial<RunPreferences>) => {
+    const next = { ...preferences!, ...patch }
+    setPreferences(next)
+    saveRunPreferences(next).catch(error => report(`Could not save your run settings: ${message(error)}`))
+  }
+  const waiting: ReactNode = problem ? <p className="eval-note warning" role="alert">{problem}</p> : !setup || !preferences ? <p className="hint">Connecting to Cowork…</p> :
+    !setup.signedIn ? <p className="eval-note warning" role="alert">Sign in first: run <code>cowork auth login</code> in a terminal, then reload this page.</p> : undefined
+  return { setup, preferences, set, waiting }
+}
+
+type Choices = { setup: RunnerSetup; preferences: RunPreferences; set: (patch: Partial<RunPreferences>) => void }
+
+export function PluginChoice({ setup, preferences: { includeDefaults, plugins = [] }, set }: Choices) {
+  const left = setup.plugins.filter(plugin => plugin.on && !plugins.includes(plugin.id)), added = setup.plugins.filter(plugin => !plugin.on && plugins.includes(plugin.id))
+  return <>
+    <details className="eval-card"><summary><ChevronRight size={15} /><strong>Plugins</strong><span className="eval-preview">{plugins.length ? names(setup.plugins.filter(plugin => plugins.includes(plugin.id))) : 'None selected'}</span></summary>
+      <fieldset className="fields eval-plugins">
+        <Option checked={includeDefaults} onChange={value => set({ includeDefaults: value })}>Microsoft 365 connectors</Option>
+        {setup.plugins.map(plugin => <Option key={plugin.id} checked={plugins.includes(plugin.id)} onChange={on => set({ plugins: toggle(plugins, plugin.id, on) })}
+          hint={`${plugin.version ?? 'Built in'}${plugin.on ? ' · On in your Cowork' : ''}`}>{plugin.name}</Option>)}
+      </fieldset>
+    </details>
+    {(left.length > 0 || added.length > 0) && <p className="hint line"><AlertCircle className="warning" size={15} />Different from your normal Cowork.{left.length > 0 && ` Leaves out ${names(left)}.`}{added.length > 0 && ` Adds ${names(added)}.`}</p>}
+    {!plugins.length && includeDefaults && <p className="hint line"><AlertCircle className="warning" size={15} />With no plugin selected, Cowork can load skills from every plugin you have installed.</p>}
+  </>
+}
+
+export function LimitChoice({ preferences: { limit }, set }: Choices) {
+  return <fieldset><legend>Spending limit</legend>
+        <Option type="radio" name="limit" checked={limit !== null} onChange={() => set({ limit: defaultRunPreferences.limit })}>
+          <span className="line">Stop at <input className="eval-limit" type="number" min={1} aria-label="Credit limit" value={limit ?? ''} placeholder={String(defaultRunPreferences.limit)}
+            onChange={e => set({ limit: Number(e.target.value) > 0 ? Number(e.target.value) : defaultRunPreferences.limit })} /> credits</span></Option>
+        <Option type="radio" name="limit" checked={limit === null} onChange={() => set({ limit: null })}>No limit</Option>
+      </fieldset>
+}
+
+export function RunNotes({ preferences, set }: Choices) {
+  return <>
+    <Option checked={preferences.moveChats} onChange={moveChats => set({ moveChats })}
+      hint="Keeps them out of your chat list. Creates a project called “Skill evals (automated)” if you don’t have it.">Move test chats to a project</Option>
+    <p className="eval-note"><strong>Only use requests that are safe to repeat.</strong> Tests run in your Cowork account with your data. The runner refuses every approval request, but plugin tools can run without asking, so a test could still change something.</p>
+  </>
+}
+
+export default function RunPanel({ skill, data, evals, onChange, onTab, report }: {
+  skill: Skill; data: ReturnType<typeof readSkill>; evals: SkillEvals; onChange: Update; onTab: (tab: 'Results') => void; report: (text: string) => void
+}) {
+  const { setup, preferences, set, waiting } = useRunner(report)
+  const [problem, setProblem] = useState<string>()
+  const [run, setRun] = useState<RunState | null>(null)
+  const active = run !== null && run.status !== 'done', mine = run?.owner === evals.id
+
+  useEffect(() => { void runner.state().then(setRun, error => setProblem(message(error))) }, [])
 
   useEffect(() => {
     if (!active) return
@@ -44,19 +92,12 @@ export default function RunPanel({ skill, data, evals, onChange, onTab, report }
   // The runner keeps the latest run, so results also arrive here after a reload.
   useEffect(() => { if (run && mine) onChange(value => mergeRun(value, run)) }, [run?.finished, run?.id, mine])
 
-  if (problem && !setup) return <p className="eval-note warning" role="alert">{problem}</p>
-  if (!setup || !preferences) return <p className="hint">Connecting to Cowork…</p>
-  if (!setup.signedIn) return <p className="eval-note warning" role="alert">Sign in first: run <code>cowork auth login</code> in a terminal, then reload this page.</p>
+  if (waiting || !setup || !preferences) return waiting
 
-  const set = (patch: Partial<RunPreferences>) => {
-    const next = { ...preferences, ...patch }
-    setPreferences(next)
-    saveRunPreferences(next).catch(error => report(`Could not save your run settings: ${message(error)}`))
-  }
+  const choices = { setup, preferences, set }
   const { limit, models, repeats, includeDefaults } = preferences, plugins = preferences.plugins ?? []
   const setups = models.flatMap(model => preferences.efforts.map((effort): Setup => ({ method: evals.method, model, effort, plugins, includeDefaults })))
   const { turns, credits: cost } = estimate(evals.runs, evals.cases, setups, repeats)
-  const left = setup.plugins.filter(plugin => plugin.on && !plugins.includes(plugin.id)), added = setup.plugins.filter(plugin => !plugin.on && plugins.includes(plugin.id))
   const invalid = evals.cases.find(caseProblem)
   const blocked = !evals.cases.length ? 'Add a test first.' : invalid ? `${invalid.id}: ${caseProblem(invalid)}` : !models.length ? 'Choose at least one model.' : !preferences.efforts.length ? 'Choose at least one effort level.' :
     setups.length > 12 ? 'Choose up to 12 combinations of model and effort.' : evals.method === 'installed' && !plugins.length ? 'Choose the plugin that contains the skill.' : undefined
@@ -76,27 +117,12 @@ export default function RunPanel({ skill, data, evals, onChange, onTab, report }
       <fieldset><legend>Models</legend>{setup.models.map(model => <Option key={model} checked={models.includes(model)} onChange={on => set({ models: toggle(models, model, on) })}>{model}</Option>)}</fieldset>
       <fieldset><legend>Effort</legend>{efforts.map(effort => <Option key={effort} checked={preferences.efforts.includes(effort)} onChange={on => set({ efforts: toggle(preferences.efforts, effort, on) })}>{effort === 'default' ? 'Model default' : effort[0].toUpperCase() + effort.slice(1)}</Option>)}</fieldset>
     </div>
-    <details className="eval-card"><summary><ChevronRight size={15} /><strong>Plugins</strong><span className="eval-preview">{plugins.length ? names(setup.plugins.filter(plugin => plugins.includes(plugin.id))) : 'None selected'}</span></summary>
-      <fieldset className="fields eval-plugins">
-        <Option checked={includeDefaults} onChange={value => set({ includeDefaults: value })}>Microsoft 365 connectors</Option>
-        {setup.plugins.map(plugin => <Option key={plugin.id} checked={plugins.includes(plugin.id)} onChange={on => set({ plugins: toggle(plugins, plugin.id, on) })}
-          hint={`${plugin.version ?? 'Built in'}${plugin.on ? ' · On in your Cowork' : ''}`}>{plugin.name}</Option>)}
-      </fieldset>
-    </details>
-    {(left.length > 0 || added.length > 0) && <p className="hint line"><AlertCircle className="warning" size={15} />Different from your normal Cowork.{left.length > 0 && ` Leaves out ${names(left)}.`}{added.length > 0 && ` Adds ${names(added)}.`}</p>}
-    {!plugins.length && includeDefaults && <p className="hint line"><AlertCircle className="warning" size={15} />With no plugin selected, Cowork can load skills from every plugin you have installed.</p>}
+    <PluginChoice {...choices} />
     <div className="pair">
       <label className="field"><span>Runs per test</span><input type="number" min={1} max={20} value={repeats} onChange={e => set({ repeats: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} /></label>
-      <fieldset><legend>Spending limit</legend>
-        <Option type="radio" name="limit" checked={limit !== null} onChange={() => set({ limit: defaultRunPreferences.limit })}>
-          <span className="line">Stop at <input className="eval-limit" type="number" min={1} aria-label="Credit limit" value={limit ?? ''} placeholder={String(defaultRunPreferences.limit)}
-            onChange={e => set({ limit: Number(e.target.value) > 0 ? Number(e.target.value) : defaultRunPreferences.limit })} /> credits</span></Option>
-        <Option type="radio" name="limit" checked={limit === null} onChange={() => set({ limit: null })}>No limit</Option>
-      </fieldset>
+      <LimitChoice {...choices} />
     </div>
-    <Option checked={preferences.moveChats} onChange={moveChats => set({ moveChats })}
-      hint="Keeps them out of your chat list. Creates a project called “Skill evals (automated)” if you don’t have it.">Move test chats to a project</Option>
-    <p className="eval-note"><strong>Only use requests that are safe to repeat.</strong> Tests run in your Cowork account with your data. The runner refuses every approval request, but plugin tools can run without asking, so a test could still change something.</p>
+    <RunNotes {...choices} />
     <div className="eval-run">
       <p>{!active && <><strong>{turns} turn{turns !== 1 && 's'}</strong>{turns > 0 && (cost === null ? ', cost unknown until these settings have run once' : `, about ${credits(cost)} credits based on earlier runs`)}</>}
         {limit === null ? <span className="eval-tag warning">No limit</span> : <span className="eval-tag">Limit {limit}</span>}</p>

@@ -28,6 +28,7 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 | The final answer is retyped too. Long IDs and links are expensive. | Dropping one ID column saved about 4.5 s on 21 rows. A 21-row table with full links took about 22 s. | Measured for the column, early for links |
 | Have the script return the finished reply, and tell the skill to send exactly that. | The required summary line was exact in 1 of 26 runs before, and 12 of 12 after, on Opus 5.5 medium. | Measured |
 | A connector tool is much faster than a typed script as a step in a larger task. | It added about 2.6 s, compared with about 14 to 15 s for the short script. | Early |
+| For simple arithmetic, tell the skill to work it out directly, with no script. | On an invented fuel-cost skill, removing the script took a run from 9.9 to 3.7 s. The answers stayed correct. | Early |
 | For a very short task, getting started is most of the wait. | Startup was 1.9 of 3.8 s with no tools, and 4.9 of 5.9 s with one skill load. | Early |
 | Even one tiny tool call takes about 6 to 9 s end to end through the CLI. | Several small probes. | Measured |
 
@@ -58,6 +59,7 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 - **On Windows, save transcripts in a folder with a short path.** The file name is about 95 characters. When the full path passed 260, the CLI crashed after the paid turn had finished and the result was lost. (Measured, 2 of 2)
 - **Include a request that should not trigger the skill.**
 - **Run each test at least three times** before choosing a winner. One run is only a first look.
+- **Do one warm-up run before comparing costs, and leave it out.** The first run cost 14.4 credits, and the next two about 7 each. Without a warm-up, whatever is tested first looks more expensive. We think this is a cold cache. (Early)
 - The built-in judge sees only the question, the final answer and your checks. Use exact checks for data.
 
 ### Keeping test chats out of the way
@@ -84,6 +86,15 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 - A test plugin was off by default in the web app after installing. (Early)
 - A draft competes with an installed skill that has the same trigger phrases, so give it a distinct name.
 - **With many skills installed, some are listed by name only.** The model said our draft had no description in its list, which would explain why a normal request did not trigger it. So were 9 of the 15 personal skills it named. (Early; the model's own account, not a log)
+
+## Letting AI improve a skill
+
+We built this into Plugin Studio's local runner and tried it on one invented skill. Three kept changes took it from 13 to 3.7 seconds, with the hold-out tests still correct, for about 116 Cowork credits. (Early: one skill, one run)
+
+- **Ask for one change at a time, and say what counts as one.** Asked for "one change", the AI bundled three fixes. It stopped after we added that the script, the answer format and the error handling are three changes.
+- **Block changes that drop a rule, whatever the rule is about.** Our first filter looked for risky verbs, and missed "never book a room without asking". Tests rarely cover rules like that, so they would still pass.
+- **Keep some tests hidden from the AI**, and use them only to judge the final version.
+- **Measurements are often enough.** Times, sizes and tool names led to useful suggestions without sending any answers or data.
 
 ## What we got wrong
 

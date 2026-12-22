@@ -16,6 +16,7 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 2. **Cowork is slow at typing, not at fetching data.** The two queries took 1 to 4 seconds. Typing the script and the answer took most of the rest. (Measured)
 3. **For a step that other tasks depend on, measure the seconds it adds**, not how long it takes to show a table.
 4. **Check answers against the real data.** A fast answer or a tidy table can still be wrong or incomplete.
+5. **Test accuracy many times before you trust it.** One design was right in its first 42 runs, then wrong in 4 of 126. (Measured)
 
 ## Making skills faster and cheaper
 
@@ -23,14 +24,20 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 | --- | --- | --- |
 | A script inside SKILL.md is retyped by the model on every call. Shorter scripts save time directly. | About 9,800 characters took 30 s on Opus 5.5 medium. About 4,000 took 14 s. | Measured |
 | Do not use threads around tool calls in a script. It moved the script to a slower runner. | 37 to 48 s lost per run, in all 26 list and count runs. Running the two queries in sequence avoided it. | Measured |
-| Loading a script from a file also seems to use the slower runner. | 48 to 68 s in first tests. | Early |
+| Loading a script from a file, or reading a file before a data call, also uses the slower runner. | About 40 s added. | Measured |
+| If one task needs the same step several times, save the script once and run it again by its path in the same chat. Nothing is retyped. | A repeat added under 2 s, against 7 to 11 s the first time. | Measured |
+| Calling data tools directly, with no script, is as fast as a short script the first time, but slower on repeats and less accurate. | First use 6 to 11 s, repeats 7 to 10 s. Right in 122 of 126 runs, against 93 of 93 for the script. All 4 errors were on Sonnet 5.5 low: a wrong category, a mistyped ID and two altered names. | Measured |
 | A script in the skill's folder cannot be run by its absolute path. | Cowork replied that the path must be workspace-relative. | Early |
-| The final answer is retyped too. Long IDs and links are expensive. | Dropping one ID column saved about 4.5 s on 21 rows. A 21-row table with full links took about 22 s. | Measured for the column, early for links |
+| The final answer is retyped too. Long IDs and links are expensive. | Dropping one ID column saved about 4.5 s on 21 rows. Full links more than doubled the time to write about 20 rows: 21 s against 8 s on Opus 5.5 medium. | Measured |
 | Have the script return the finished reply, and tell the skill to send exactly that. | The required summary line was exact in 1 of 26 runs before, and 12 of 12 after, on Opus 5.5 medium. | Measured |
 | A connector tool is much faster than a typed script as a step in a larger task. | It added about 2.6 s, compared with about 14 to 15 s for the short script. | Early |
-| For simple arithmetic, tell the skill to work it out directly, with no script. | On an invented fuel-cost skill, removing the script took a run from 9.9 to 3.7 s. The answers stayed correct. | Early |
+| For a single simple sum, the model can work it out with no script. Keep code for anything longer. | On an invented fuel-cost skill, removing the script took a run from 9.9 to 3.7 s. It was right in 6 of 6 runs, which is too few to rule out rare mistakes. | Early |
 | For a very short task, getting started is most of the wait. | Startup was 1.9 of 3.8 s with no tools, and 4.9 of 5.9 s with one skill load. | Early |
 | Even one tiny tool call takes about 6 to 9 s end to end through the CLI. | Several small probes. | Measured |
+
+### Keep code for exact work
+
+Merging, counting, sorting, classifying, and copying IDs or names are safer in code. A model doing them itself is usually right, so a few test runs look perfect. The mistakes are rare, and they look like normal answers.
 
 ### Writing clearer instructions
 
@@ -59,6 +66,8 @@ Most of these numbers come from one real skill: a read-only lookup that runs two
 - **On Windows, save transcripts in a folder with a short path.** The file name is about 95 characters. When the full path passed 260, the CLI crashed after the paid turn had finished and the result was lost. (Measured, 2 of 2)
 - **Include a request that should not trigger the skill.**
 - **Run each test at least three times** before choosing a winner. One run is only a first look.
+- **Run the final version at least 10 times per test** before you rely on it. If a test fails 1 time in 5, three runs miss it about half the time and 10 runs about 1 time in 10. Even 10 correct runs can't rule out rarer mistakes.
+- **Look at each question and model separately.** An overall 122 of 126 hid one question on one model that was wrong in 4 of 20 runs.
 - **Do one warm-up run before comparing costs, and leave it out.** The first run cost 14.4 credits, and the next two about 7 each. Without a warm-up, whatever is tested first looks more expensive. We think this is a cold cache. (Early)
 - The built-in judge sees only the question, the final answer and your checks. Use exact checks for data.
 
@@ -94,6 +103,8 @@ We built this into Plugin Studio's local runner and tried it on one invented ski
 - **Ask for one change at a time, and say what counts as one.** Asked for "one change", the AI bundled three fixes. It stopped after we added that the script, the answer format and the error handling are three changes.
 - **Block changes that drop a rule, whatever the rule is about.** Our first filter looked for risky verbs, and missed "never book a room without asking". Tests rarely cover rules like that, so they would still pass.
 - **Keep some tests hidden from the AI**, and use them only to judge the final version.
+- **Confirm the final version with many more runs.** Three runs per change are enough to steer by, but not to prove accuracy.
+- **Be careful when the AI swaps a script for the model's own work.** It is the easiest way to look faster, and the easiest way to add rare mistakes.
 - **Measurements are often enough.** Times, sizes and tool names led to useful suggestions without sending any answers or data.
 
 ## What we got wrong
@@ -101,11 +112,11 @@ We built this into Plugin Studio's local runner and tried it on one invented ski
 - **"You need browser automation to test Cowork."** The Cowork CLI does it directly.
 - **"Moving the script to a separate file will save the typing."** Cowork refused the path, and first tests of loading it another way were slower.
 - **"A cheaper model is the main saving."** The skill's design mattered more.
+- **"Calling the tools directly is the best option."** It won the early, small tests and lost the larger ones.
 - **"Results never show which model answered."** The full turn record does.
 
 ## Still open
 
-- Can Cowork call the data tools directly, with no script, and still merge the results correctly?
 - Can a connector show its own table, so the model does not retype it?
 - Can two draft versions be installed side by side, to avoid waiting for updates?
 - How do results change for other people's accounts and larger lists?

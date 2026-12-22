@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Files } from './archive.ts'
+import { draftId, draftName } from './evals.ts'
 import {
   changeSkill, decode, editSkill, encode, json, newManifest, parse, parseManifest, pathOf, readSkill,
   safePath, slug, validName, withSkills, type Connector, type Manifest, type Project, type Skill,
@@ -56,6 +57,21 @@ export function importPlugin(input: Files) {
     return skill
   })
   return withSkills(buildProject(manifest, files), skills)
+}
+
+// A separate plugin ID and skill name let a draft be tested beside the installed original.
+export function draftPackage(project: Project, index: number, now = Date.now()): Project {
+  const skill = project.skills[index], { name } = readSkill(skill.raw)
+  const { copilotAgents: _, ...manifest } = project.manifest
+  const draft = changeSkill({ ...skill, folder: `skills/${name}` }, editSkill(skill.raw, 'name', draftName(name)))
+  // Minutes since 2026 keep each package newer than the last, so installing again updates it.
+  const build = Math.max(0, Math.floor((now - Date.UTC(2026, 0, 1)) / 60000))
+  return withSkills({
+    ...project, manifest: {
+      ...manifest, id: draftId(manifest.id, name), version: `1.0.${build}`,
+      name: { short: `${manifest.name.short.slice(0, 22).trim()} (draft)` },
+    },
+  }, [draft])
 }
 
 const openServer = z.looseObject({ url: z.string().optional() })

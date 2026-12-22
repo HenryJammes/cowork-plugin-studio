@@ -22,6 +22,39 @@ Open **Supporting files** in the explorer to edit files grouped by their ZIP fol
 
 Use **+** next to **Supporting files** to create a text file or attach existing files at the plugin root or inside a skill. Skill attachments can include subfolders and are limited to 20 files, 5 MB per file and 10 MB total. Use **More actions → Remove file** to delete a file; update any references in your instructions. The manifest, icons, skill definitions, agent configuration and connector tool descriptions retain their dedicated editors.
 
+### Test and compare skills
+
+Open a skill and choose **Evals**. **Tests** holds the requests to try and the checks that decide pass or fail, with optional time and step targets. Tests and results are saved in this browser with the skill. They follow renames, but are never added to the plugin ZIP and don’t count towards the 20-file limit. Export your tests to keep a copy.
+
+- **Quick test** sends the skill’s text with each request. There is nothing to install, so use it while improving a skill. It doesn’t test whether Cowork picks the skill by itself, leaves out supporting files, and leaves out the time and credits for loading the skill.
+- **Installed test** uses a skill installed in Cowork. **Test a draft copy** creates a test plugin with its own ID and skill name, so an installed original stays as it is. A new version can take about 20 minutes to settle. The studio never installs or removes plugins for you.
+
+**Results** compares models, effort levels and skill versions by pass rate, credits per passed test and time. Quick and installed tests are never mixed. Missing figures show as unknown, not zero. Runs that loaded the wrong version of the skill don’t count.
+
+The hosted site makes no connections, so it can’t run tests. Choose **Export tests**, run them with the Cowork CLI, then import `results.jsonl` and `summary.json`:
+
+```console
+cowork evals run tests.json -m sonnet-5.5 --flag reasoningEffort=low --out results
+```
+
+#### Run tests on your computer
+
+The local runner adds a **Run tests** button and shows where the time went in each run. You need Node.js 24 or newer and the Cowork CLI, signed in with `cowork auth login`. Then run:
+
+```console
+npm ci
+npm run local
+```
+
+Open the address it prints. Use `npm run local -- --cowork <path>` if the CLI isn’t on your PATH. Browser storage belongs to one address, so plugins from the hosted site don’t appear here: move them with **Download ZIP** and **Export tests**.
+
+- **Tests spend your Cowork credits.** Runs stop at 100 credits unless you change the limit or choose **No limit**. Your choice is saved in this browser, not in the plugin. Cowork reports the cost only when a turn ends, so the last turn can take a run over the limit.
+- **Tests are not guaranteed to be read-only.** They run in your account with your data. The runner refuses approval requests, but plugin tools can run without asking. Use requests that are safe to repeat.
+- **Plugins are chosen per run**, without changing your Cowork settings. The studio warns when the choice differs from your normal setup.
+- **Test chats move to a project** called “Skill evals (automated)” unless you turn that off. The runner never deletes chats.
+- **Run records stay on your computer**, in the folder the terminal shows. They can contain business data and account IDs, so keep them out of source control.
+
+The runner listens on `127.0.0.1` only. It accepts requests only from the page it served, so other websites open in your browser can’t start runs. Its code and network access are not part of the hosted site.
 ### Experimental Cowork options
 
 **Plugin settings → Capabilities** lets you select 15 agent capabilities and 8 built-in connector IDs. Both sections start collapsed. Searching temporarily expands matching sections. The 15 capabilities configure only the [declarative agent in the package](https://learn.microsoft.com/en-us/plugins/overview#plugins-and-declarative-agent-actions). They don’t enable features directly in Copilot Cowork. To [extend Cowork itself](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development), add skills or connectors. Experimental options may break or be removed at any time. Tenant licenses and permissions still apply.
@@ -38,9 +71,9 @@ Open, Claude and Cursor plugin conversion handles standard `skills/*/SKILL.md` f
 
 ## Development
 
-Use Node.js 24 or newer. Run `npm ci`, then `npm run dev`. Run `npm test` for packaging tests and `npm run test:browser` for Playwright end-to-end tests (Edge on Windows, or `npx playwright install chromium` elsewhere). Set `STUDIO_URL` to test an existing deployment.
+Use Node.js 24 or newer. Run `npm ci`, then `npm run dev`. Run `npm test` for packaging, evals and runner tests and `npm run test:browser` for Playwright end-to-end tests (Edge on Windows, or `npx playwright install chromium` elsewhere). Set `STUDIO_URL` to test an existing deployment.
 
-`npm run build` type-checks and generates the static `dist` directory. The Pages workflow builds and publishes `master`; the custom domain is configured in GitHub Pages, with a DNS-only Cloudflare CNAME pointing to `giorgioughini.github.io`.
+`npm run build` type-checks and generates the static `dist` directory. `npm run local` builds a separate copy in `dist-local` for the local runner. Runner tests use a stand-in for the Cowork CLI and spend no credits. The Pages workflow builds and publishes `master`; the custom domain is configured in GitHub Pages, with a DNS-only Cloudflare CNAME pointing to `giorgioughini.github.io`.
 
 References: [Build plugins for Cowork](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugin-development) · [Upload and manage plugins](https://learn.microsoft.com/en-us/copilot/cowork/cowork-plugins).
 

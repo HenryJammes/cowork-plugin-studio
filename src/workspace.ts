@@ -70,6 +70,12 @@ export const summary = (project: Project) => ({ key: project.key, name: project.
 export const loadProject = (key: string) => get<Project>(key, store)
 export const markTourSeen = () => set('tourSeen', true, store)
 
+// These belong to the person, not the plugin, so sharing a plugin never shares "No limit".
+export type RunPreferences = { limit: number | null; moveChats: boolean; repeats: number; models: string[]; efforts: string[]; plugins?: string[]; includeDefaults: boolean }
+export const defaultRunPreferences: RunPreferences = { limit: 100, moveChats: true, repeats: 3, models: [], efforts: ['low'], includeDefaults: true }
+export const loadRunPreferences = async () => ({ ...defaultRunPreferences, ...await get<Partial<RunPreferences>>('runPreferences', store) })
+export const saveRunPreferences = (preferences: RunPreferences) => set('runPreferences', preferences, store)
+
 export async function openWorkspace() {
   const [recent = [], tourSeen] = await Promise.all([get<Saved[]>('recent', store), get<boolean>('tourSeen', store)])
   if (!recent.length) return { recent, project: example(), firstVisit: !tourSeen }

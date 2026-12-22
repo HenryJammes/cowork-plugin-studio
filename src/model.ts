@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { checkCompanions, type Files } from './archive.ts'
 import { manifestIssues } from './manifestValidation.ts'
 import { agentIssues, updateManifest } from './cowork.ts'
+import type { SkillEvals } from './evals.ts'
 import { decode, encode, message, pathOf, safePath } from './files.ts'
 export { decode, encode, json, message, pathOf, safePath } from './files.ts'
 
@@ -42,9 +43,10 @@ export type RemoteServer = z.infer<typeof remoteSchema>
 export type Manifest = z.infer<typeof manifestSchema>
 export type Page =
   | { kind: 'settings'; tab?: 'General' | 'Developer' | 'Capabilities' }
-  | { kind: 'skill' | 'server'; index: number }
+  | { kind: 'skill'; index: number; evals?: 'Tests' | 'Run' | 'Results' }
+  | { kind: 'server'; index: number }
   | { kind: 'file'; path: string }
-export type Skill = { raw: string; files: Files; folder: string }
+export type Skill = { raw: string; files: Files; folder: string; evals?: SkillEvals }
 export type Project = {
   key: string
   manifest: Manifest

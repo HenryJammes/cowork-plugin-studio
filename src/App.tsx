@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle, ArrowDownToLine, Check, ChevronRight, CircleCheck, CodeXml, Compass, Copy, Download,
-  Ellipsis, File, FileArchive, FileDown, FileJson, FileText, FolderOpen, Menu,
+  Ellipsis, File, FileArchive, FileDown, FileJson, FileText, FlaskConical, FolderOpen, Menu,
   Package, PanelLeft, Paperclip, Plus, Server, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload, X,
 } from 'lucide-react'
 import { readArchive, writeArchive } from './archive'
@@ -9,7 +9,7 @@ import {
   changeSkill, editJson, issues, json, message, newSkill, pathOf, setTools, skillInfo, slug, toolFile,
   withServers, withSkills, type Page, type Project,
 } from './model'
-import { addSkills, convertPlugin, importPlugin, importSkill, packageFiles } from './packages'
+import { addSkills, convertPlugin, draftPackage, importPlugin, importSkill, packageFiles } from './packages'
 import { createPlugin, loadProject, markTourSeen, removeProject, saveProject, summary, type Saved } from './workspace'
 import { defaultIcons } from './icons'
 import { Sidebar, skillTitle } from './Sidebar'
@@ -19,6 +19,8 @@ import { basename, fileMode, FileManager, fileSize, SupportingEditor } from './S
 import { fileText, removeSupportingFile, supportingFiles } from './supporting'
 import { ConnectorForm } from './ConnectorForm'
 import { Tour, tourSteps } from './Tour'
+import { Evals, type Update } from './EvalsTab'
+import { evalsOf } from './evals'
 
 const dialogs = {
   plugins: 'Your plugins', new: 'New plugin', remove: 'Confirm removal', files: 'Package files',
@@ -27,6 +29,7 @@ const dialogs = {
 }
 type DialogName = keyof typeof dialogs
 type Notice = { text: string; error?: boolean }
+const local = import.meta.env.MODE === 'runner'
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -89,7 +92,8 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
   const parsed = useMemo(() => skill && skillInfo(skill), [skill])
   const errors = useMemo(() => issues(project), [project])
   const rawError = draft?.error || parsed?.error
-  const raw = code || (!!rawError && !file)
+  const evals = page.kind === 'skill' && parsed?.data ? page.evals : undefined
+  const raw = !evals && (code || (!!rawError && !file))
   const toolPath = server && toolFile(server)
   const name = page.kind === 'file' ? basename(page.path) : skill ? skillTitle(skill) : server ? server.displayName || 'Untitled connector' : 'Plugin settings'
   const pageKey = project.key + page.kind + (page.kind === 'settings' ? '' : page.kind === 'file' ? page.path : page.index)
@@ -275,8 +279,26 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
   }
   function changeMode(next: boolean) {
     if (!next && rawError) return report('Fix the syntax error to return to Visual mode.')
-    if (!next && draft) setProject({ ...project, draft: undefined })
+    if (!next && draft || evals) setProject({ ...project, draft: undefined, page: page.kind === 'skill' ? { kind: 'skill', index: page.index } : page })
     setCode(next)
+  }
+  function openEvals(tab: typeof evals = 'Tests') {
+    if (page.kind !== 'skill') return
+    if (rawError) return report('Fix the syntax error to open the tests.')
+    setProject({ ...project, page: { ...page, evals: tab } })
+  }
+  // Results arrive while other edits happen, so this always changes the latest project.
+  const updateEvals: Update = change => setProject(current => {
+    if (page.kind !== 'skill' || current.key !== project.key || !current.skills[page.index]) return current
+    const skill = current.skills[page.index], before = evalsOf(skill), after = change(before)
+    if (after === before) return current
+    return { ...current, skills: current.skills.with(page.index, { ...skill, evals: { ...after, id: after.id || crypto.randomUUID() } }) }
+  })
+  async function exportDraft() {
+    if (page.kind !== 'skill') return
+    if (errors.length) return show('problems')
+    try { download(await writeArchive(packageFiles(draftPackage(project, page.index))), 'test-plugin.zip') }
+    catch (error) { report(message(error)) }
   }
   function onCursor(line: number, col: number) { setCursor([line, col]) }
   const fileList = useMemo(() => {
@@ -301,11 +323,11 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
       <span className="brand-context">Copilot Cowork</span>
       <div className="spacer" />
       <button className={`saved${saveError ? ' warning' : ''}`} data-tour="privacy" onClick={() => show('privacy')}
-        aria-label={`Privacy details: ${saveLabel}. No uploads.`}
-        title="Your plugin data is never sent to a server. View privacy details." aria-haspopup="dialog">
+        aria-label={`Privacy details: ${saveLabel}. ${local ? 'Tests run in Cowork.' : 'No uploads.'}`}
+        title={local ? 'Only tests you run are sent to Cowork. View privacy details.' : 'Your plugin data is never sent to a server. View privacy details.'} aria-haspopup="dialog">
         {saveError ? <AlertCircle size={16} /> : <ShieldCheck size={16} />}
         <span>{saveLabel}</span>
-        <span aria-hidden="true">·</span>No uploads
+        <span aria-hidden="true">·</span>{local ? 'Local runner' : 'No uploads'}
       </button>
       <span className="divider" />
       <button className="btn new-plugin" aria-label="New plugin" title="New plugin" data-tour="create" onClick={() => show('new')}><Plus size={16} /><span>New plugin</span></button>
@@ -334,14 +356,15 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
         </div>
         <div className="spacer" />
         {(!file || (mode === 'markdown' && text !== undefined)) && <div className="toggle" role="group" aria-label="Editor mode">
-          <button aria-pressed={!raw} onClick={() => changeMode(false)}><SlidersHorizontal size={14} />Visual</button>
+          <button aria-pressed={!raw && !evals} onClick={() => changeMode(false)}><SlidersHorizontal size={14} />Visual</button>
           <button aria-pressed={raw} onClick={() => changeMode(true)}><CodeXml size={16} />Code</button>
+          {skill && <button aria-pressed={!!evals} onClick={() => openEvals()}><FlaskConical size={14} />Evals</button>}
         </div>}
         <div className="menu-anchor" ref={menuRef}>
           <button className="icon-btn" title="More actions" aria-label="More actions" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={19} /></button>
           {menu && <div className="popover">
             {skill && <>
-              <button onClick={() => insertSkills([skill], false)}><Copy size={15} />Duplicate skill</button>
+              <button onClick={() => insertSkills([{ ...skill, evals: skill.evals && { ...skill.evals, id: crypto.randomUUID(), runs: [], versions: [] } }], false)}><Copy size={15} />Duplicate skill</button>
               <button onClick={() => { download(new Blob([skill.raw], { type: 'text/markdown' }), 'SKILL.md'); show() }}><FileDown size={15} />Download SKILL.md</button>
             </>}
             <button onClick={() => show('files')}><FileArchive size={15} />Package files</button>
@@ -364,6 +387,8 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
           raw ? <Editor label={skill ? 'SKILL.md' : 'JSON'} mode={skill ? 'markdown' : 'json'} onCursor={onCursor}
           value={skill?.raw ?? draft?.text ?? json(server ?? manifest)}
           onChange={source => skill ? updateSkill(source) : setProject(editJson(project, source))} /> :
+          evals && skill && parsed?.data ? <Evals key={skill.folder} skill={skill} data={parsed.data} tab={evals} onTab={openEvals} onChange={updateEvals}
+            download={download} draftPackage={exportDraft} report={report} toast={toast} /> :
           skill && parsed?.data ? <SkillForm data={parsed.data} skill={skill} onChange={updateSkill} onFiles={() => show('attachments')} onCursor={onCursor} /> :
           server && page.kind === 'server' ? <ConnectorForm connector={server} connectors={servers} manifestVersion={manifest.manifestVersion}
             onChange={next => {
@@ -384,7 +409,7 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
       <span className="divider" />
       <button onClick={() => show('files')}><Package size={14} />Manifest {manifest.manifestVersion}</button>
       <div className="spacer" />
-      {(skill || raw || text !== undefined) && <span>Ln {cursor[0]}, Col {cursor[1]}</span>}
+      {!evals && (skill || raw || text !== undefined) && <span>Ln {cursor[0]}, Col {cursor[1]}</span>}
       {(!file || text !== undefined) && <span className="encoding">UTF-8</span>}
       {file && text === undefined ? <span><File size={13} />Binary</span> :
         mode === 'text' ? <span><FileText size={13} />Text</span> :
@@ -398,7 +423,8 @@ export function App({ initial, recent, firstVisit, storageError }: { initial: Pr
     {tourIndex !== null && <Tour index={tourIndex} go={setTourIndex} close={() => setTourIndex(null)} saveError={saveError} />}
     {dialog && <Dialog key={dialog} title={dialogs[dialog]} close={() => show()}>
       {dialog === 'privacy' && <div className="privacy-info fields">
-        <p className="line"><ShieldCheck size={23} />Plugin Studio never sends your files, edits or settings to a server.</p>
+        <p className="line"><ShieldCheck size={23} />{local ? 'Only the tests you run leave this computer.' : 'Plugin Studio never sends your files, edits or settings to a server.'}</p>
+        {local && <p>When you run tests, the local runner sends each request to Cowork with your account. Quick tests include the skill’s text. Full run records are kept in a folder on this computer, shown in the terminal, and can contain business data.</p>}
         <p>The browser handles imports, validation and ZIP creation. Studio has no analytics, cloud sync or connection to the MCP servers you configure.</p>
         <p>{saveError ? 'Browser storage is unavailable. Download a ZIP before leaving.' :
           'Drafts are saved in this browser profile only. Clearing site data removes them. Download a ZIP to keep a backup or move to another device.'}</p>

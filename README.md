@@ -34,6 +34,8 @@ New packages use Microsoft 365 manifest 1.29; 1.28 requires tool files for remot
 
 Open, Claude and Cursor plugin conversion handles standard `skills/*/SKILL.md` folders and HTTPS MCP endpoints only. Review auth, URLs, icons and metadata after conversion. Local servers, agents, commands, hooks, environment settings and credentials are not converted. ZIP limits: 1,024 entries, 72 MiB compressed, 64 MiB expanded, 12 MiB per file. Cowork's smaller per-skill limits also apply.
 
+[What we learned testing and speeding up Cowork skills](docs/cowork-learnings.md)
+
 ## Development
 
 Use Node.js 24 or newer. Run `npm ci`, then `npm run dev`. Run `npm test` for packaging tests and `npm run test:browser` for Playwright end-to-end tests (Edge on Windows, or `npx playwright install chromium` elsewhere). Set `STUDIO_URL` to test an existing deployment.
